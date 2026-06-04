@@ -26,14 +26,14 @@ The verifier executes a 3-step active verification sequence:
 
 ```mermaid
 graph TD
-    A([Input Email]) --> B{1. Syntax Validation}
-    B -->|Passed| C{2. DNS MX Record Lookup}
-    B -->|Failed| F[Result: Invalid Format]
-    C -->|Records Found| D{3. SMTP Dial Check}
-    C -->|No Records| G[Result: Domain Not Found]
-    D -->|RCPT TO OK 250| H[Result: Mailbox Exists]
-    D -->|RCPT TO Failed 550| I[Result: Mailbox Not Found]
-    D -->|Network Blocked / Port 25| J[Result: SMTP Check Blocked]
+    A(["Input Email"]) --> B{"1. Syntax Validation"}
+    B -->|Passed| C{"2. DNS MX Record Lookup"}
+    B -->|Failed| F["Result: Invalid Format"]
+    C -->|Records Found| D{"3. SMTP Dial Check"}
+    C -->|No Records| G["Result: Domain Not Found"]
+    D -->|RCPT TO OK 250| H["Result: Mailbox Exists"]
+    D -->|RCPT TO Failed 550| I["Result: Mailbox Not Found"]
+    D -->|Network Blocked / Port 25| J["Result: SMTP Check Blocked"]
 ```
 
 1. **Syntax Validation**: A local check verifies the email pattern matches standard RFC 5322 structure.
