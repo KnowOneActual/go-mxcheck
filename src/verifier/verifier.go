@@ -128,36 +128,67 @@ func (v *Verifier) Verify(ctx context.Context, email string) Result {
 
 // checkSMTP establishes a TCP connection to the mail server on port 25, initiates the SMTP handshake, and checks RCPT TO.
 func (v *Verifier) checkSMTP(ctx context.Context, mxHost string, targetEmail string) error {
+	smtpCtx, cancel := context.WithTimeout(ctx, v.config.Timeout)
+	defer cancel()
+
 	dialer := &net.Dialer{
 		Timeout: v.config.Timeout,
 	}
 
-	address := net.JoinHostPort(mxHost, "25")
-	conn, err := dialer.DialContext(ctx, "tcp", address)
+	address := mxHost
+	if !strings.Contains(mxHost, ":") {
+		address = net.JoinHostPort(mxHost, "25")
+	}
+
+	conn, err := dialer.DialContext(smtpCtx, "tcp", address)
 	if err != nil {
 		return fmt.Errorf("tcp dial error: %w (port 25 might be blocked by your network provider)", err)
 	}
 	defer conn.Close()
 
+	// Background goroutine to handle context cancellation/timeout
+	done := make(chan struct{})
+	defer close(done)
+
+	go func() {
+		select {
+		case <-smtpCtx.Done():
+			conn.Close()
+		case <-done:
+		}
+	}()
+
 	// Create SMTP Client
 	client, err := smtp.NewClient(conn, mxHost)
 	if err != nil {
+		if smtpCtx.Err() != nil {
+			return smtpCtx.Err()
+		}
 		return fmt.Errorf("failed to create smtp client: %w", err)
 	}
 	defer client.Close()
 
 	// Issue Hello command
 	if err := client.Hello(v.config.HelloHost); err != nil {
+		if smtpCtx.Err() != nil {
+			return smtpCtx.Err()
+		}
 		return fmt.Errorf("smtp hello command failed: %w", err)
 	}
 
 	// Declare Envelope Sender
 	if err := client.Mail(v.config.SenderEmail); err != nil {
+		if smtpCtx.Err() != nil {
+			return smtpCtx.Err()
+		}
 		return fmt.Errorf("smtp mail from failed: %w", err)
 	}
 
 	// Verify Target Recipient
 	if err := client.Rcpt(targetEmail); err != nil {
+		if smtpCtx.Err() != nil {
+			return smtpCtx.Err()
+		}
 		// If the recipient is rejected (e.g. 550 User Not Found), client.Rcpt returns an error.
 		// We want to differentiate between a hard rejection (mailbox does not exist) and temporary errors or server drops.
 		return fmt.Errorf("smtp rcpt to rejected: %w", err)

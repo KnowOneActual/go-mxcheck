@@ -2,8 +2,10 @@ package verifier
 
 import (
 	"context"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVerifySyntax(t *testing.T) {
@@ -52,5 +54,46 @@ func TestVerifyInvalidMX(t *testing.T) {
 	}
 	if !strings.Contains(res.Error, "failed to resolve MX records") && !strings.Contains(res.Error, "no MX records found") {
 		t.Errorf("expected MX lookup error, got: %s", res.Error)
+	}
+}
+
+func TestCheckSMTPTimeout(t *testing.T) {
+	// Start a local TCP listener to act as a mock SMTP server that hangs
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to start local listener: %v", err)
+	}
+	defer listener.Close()
+
+	// Accept connections in a background goroutine and keep them open without responding
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			// Keep connection open but don't write anything
+			defer conn.Close()
+		}
+	}()
+
+	addr := listener.Addr().String()
+
+	// Configure verifier with a very short timeout (e.g. 50ms)
+	cfg := Config{
+		SenderEmail: "verifier@example.com",
+		HelloHost:   "localhost",
+		Timeout:     50 * time.Millisecond,
+	}
+	v := NewVerifier(cfg)
+
+	// Call checkSMTP on our local hanging listener
+	err = v.checkSMTP(context.Background(), addr, "test@example.com")
+	if err == nil {
+		t.Fatal("expected an error due to timeout, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "context deadline exceeded") && !strings.Contains(err.Error(), "deadline exceeded") {
+		t.Errorf("expected context deadline exceeded error, got: %v", err)
 	}
 }
